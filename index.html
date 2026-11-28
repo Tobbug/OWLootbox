@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulateur de Loot Box Overwatch</title>
+<style>
+:root{--bg:#0f1218;--card:#1a1f2b;--fg:#e8ecf4;--mut:#8b93a7;--C:#c9ced8;--R:#3d9bff;--E:#b24dff;--L:#ff9a1f}
+@media (prefers-color-scheme: light){:root{--bg:#f2f4f8;--card:#fff;--fg:#151a24;--mut:#5b6478}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif;padding:20px;max-width:960px;margin-inline:auto}
+h1{margin:0 0 4px;font-size:1.6rem}.sub{color:var(--mut);margin:0 0 20px}
+button{background:var(--L);color:#1a1100;border:0;border-radius:8px;padding:12px 22px;font-size:1rem;font-weight:700;cursor:pointer}
+button.alt{background:var(--card);color:var(--fg);border:1px solid var(--mut)}
+.bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:20px}
+#box{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;min-height:150px}
+.item{display:block;text-decoration:none;color:inherit;background:var(--card);border:2px solid var(--c);border-radius:12px;padding:14px;text-align:center;box-shadow:0 0 16px -6px var(--c);animation:pop .5s both}
+.item img{width:100%;height:100px;object-fit:contain}
+.item .ph{height:100px;display:grid;place-items:center;font-size:2.4rem}
+.item small{color:var(--c);font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.item b{display:block;margin:4px 0}.item span{color:var(--mut);font-size:.85rem}
+@keyframes pop{from{opacity:0;transform:scale(.7) rotateY(90deg)}to{opacity:1;transform:none}}
+.C{--c:var(--C)}.R{--c:var(--R)}.E{--c:var(--E)}.L{--c:var(--L)}
+section{background:var(--card);border-radius:12px;padding:16px;margin-top:22px}
+h2{margin:0 0 10px;font-size:1.1rem}
+table{width:100%;border-collapse:collapse}td,th{padding:6px 8px;text-align:left;border-bottom:1px solid #8883}
+.hist a{color:var(--c);text-decoration:none;margin-right:10px;white-space:nowrap}
+.note{color:var(--mut);font-size:.85rem}
+</style>
+</head>
+<body>
+<h1>Simulateur de Loot Box</h1>
+<p class="sub">Tirages basés sur les taux standard publiés. Cliquez sur un objet pour ouvrir sa page OverHub.</p>
+<div class="bar">
+  <button id="open">Ouvrir une loot box</button>
+  <button id="ten" class="alt">Ouvrir 10 boîtes</button>
+  <button id="sim" class="alt">Simuler 10 000 boîtes</button>
+  <button id="reset" class="alt">Réinitialiser</button>
+</div>
+<div id="box"></div>
+<section>
+  <h2>Taux par boîte</h2>
+  <table id="stats"></table>
+  <p class="note" id="pity"></p>
+  <p class="note">Taux officiels : la probabilité qu'une boîte contienne au moins un objet de la rareté indiquée. Garanties : 1 objet rare ou mieux par boîte, 1 épique tous les 5 boîtes, 1 légendaire tous les 20.</p>
+</section>
+<section>
+  <h2>Historique</h2>
+  <div class="hist" id="hist"></div>
+</section>
+<script src="items.js"></script>
+<script>
+// Rareté : nom, taux officiel (% de boîtes en contenant ≥ 1)
+const RAR = {C:{n:"Commun",o:97.97},R:{n:"Rare",o:96.26},E:{n:"Épique",o:21.93},L:{n:"Légendaire",o:5.10}};
+// Poids par emplacement (3 libres + 1 garanti rare ou mieux), calibrés pour retomber sur les taux officiels
+const FREE = [["C",.7776],["R",.1939],["E",.027],["L",.0015]];
+const GUAR = [["R",.9716],["E",.0269],["L",.0015]];
+const KEY = "lootbox-sim-v1";
+const rand = w => { let x = Math.random(), a = 0; for (const [k,v] of w){ a += v; if (x < a) return k; } return w[w.length-1][0]; };
+const pool = r => ITEMS.filter(i => i.rarity === r);
+
+let st = load();
+function load(){ try { return JSON.parse(localStorage.getItem(KEY)) || fresh(); } catch(e){ return fresh(); } }
+function fresh(){ return {n:0, since:{E:0, L:0}, seen:{C:0,R:0,E:0,L:0}, hist:[]}; }
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(st)); } catch(e){} }
+
+// Génère une boîte de 4 objets et met à jour les compteurs de garantie de l'état s
+function genBox(s){
+  const rar = [rand(GUAR), rand(FREE), rand(FREE), rand(FREE)];
+  s.since.E++; s.since.L++;
+  const up = t => { const i = rar.indexOf("C"); rar[i < 0 ? 1 : i] = t; };
+  if (s.since.L >= 20 && !rar.includes("L")) up("L");
+  if (s.since.E >= 5 && !rar.includes("E") && !rar.includes("L")) up("E");
+  if (rar.includes("L")) s.since.L = 0;
+  if (rar.includes("E") || rar.includes("L")) s.since.E = 0;
+  const used = new Set();
+  return rar.map(r => {
+    const p = pool(r); let it, t = 0;
+    do { it = p[Math.floor(Math.random() * p.length)]; } while (used.has(it) && p.length > 1 && ++t < 20);
+    used.add(it); return it;
+  });
+}
+
+function card(it, delay){
+  const a = document.createElement("a");
+  a.className = "item " + it.rarity; a.href = it.url || OVERHUB_POOL;
+  a.target = "_blank"; a.rel = "noopener"; a.style.animationDelay = delay + "ms";
+  const vis = it.image ? `<img src="${it.image}" alt="" loading="lazy">` : `<div class="ph">🎁</div>`;
+  a.innerHTML = `${vis}<small>${RAR[it.rarity].n}</small><b></b><span></span>`;
+  a.querySelector("b").textContent = it.name; a.querySelector("span").textContent = it.type + (it.hero ? " · " + it.hero : "");
+  return a;
+}
+
+function openBoxes(k){
+  const el = document.getElementById("box"); el.innerHTML = "";
+  let last = [];
+  for (let b = 0; b < k; b++){
+    last = genBox(st); st.n++;
+    last.forEach(i => { st.seen[i.rarity]++; st.hist.unshift(i); });
+    for (const r of new Set(last.map(i => i.rarity))) (st.boxHit = st.boxHit || {C:0,R:0,E:0,L:0})[r]++;
+  }
+  st.hist = st.hist.slice(0, 60);
+  (k === 1 ? last : last.concat()).forEach((it, i) => el.appendChild(card(it, i * 250)));
+  if (k > 1) { const p = document.createElement("p"); p.className = "note"; p.textContent = k + " boîtes ouvertes — affichage de la dernière."; el.appendChild(p); }
+  save(); render();
+}
+
+function render(){
+  const hit = st.boxHit || {C:0,R:0,E:0,L:0};
+  document.getElementById("stats").innerHTML = "<tr><th>Rareté</th><th>Officiel</th><th>Observé</th></tr>" +
+    "LERC".split("").map(r => `<tr class="${r}"><td style="color:var(--c)">${RAR[r].n}</td><td>${RAR[r].o.toFixed(2)} %</td><td>${st.n ? (hit[r]/st.n*100).toFixed(2) + " %" : "—"}</td></tr>`).join("");
+  document.getElementById("pity").textContent = `Boîtes ouvertes : ${st.n} · depuis le dernier épique : ${st.since.E}/5 · depuis le dernier légendaire : ${st.since.L}/20`;
+  const h = document.getElementById("hist"); h.innerHTML = "";
+  st.hist.forEach(i => { const a = document.createElement("a"); a.className = i.rarity; a.href = i.url || OVERHUB_POOL; a.target = "_blank"; a.rel = "noopener"; a.textContent = i.name; h.appendChild(a); });
+}
+
+document.getElementById("open").onclick = () => openBoxes(1);
+document.getElementById("ten").onclick = () => openBoxes(10);
+document.getElementById("reset").onclick = () => { st = fresh(); save(); document.getElementById("box").innerHTML = ""; render(); };
+document.getElementById("sim").onclick = () => {
+  const s = {since:{E:0,L:0}}, h = {C:0,R:0,E:0,L:0}, N = 10000;
+  for (let b = 0; b < N; b++) for (const r of new Set(genBox(s).map(i => i.rarity))) h[r]++;
+  alert("Simulation de " + N + " boîtes (boîtes contenant ≥ 1 objet) :\n" + "LERC".split("").map(r => `${RAR[r].n} : ${(h[r]/N*100).toFixed(2)} % (officiel ${RAR[r].o} %)`).join("\n"));
+};
+render();
+</script>
+</body>
+</html>
