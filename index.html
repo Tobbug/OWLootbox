@@ -96,14 +96,14 @@ function card(it, delay){
   a.className = "item " + it.rarity; a.href = it.url || OVERHUB_POOL;
   a.target = "_blank"; a.rel = "noopener"; a.style.animationDelay = delay + "ms";
   const src = it.image || (it.img ? IMG_BASE + it.img : "");
-  const vis = src ? `<img src="${src}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='<div class=&quot;ph&quot;>🎁</div>'">` : `<div class="ph">🎁</div>`;
+  const vis = src ? `<img src="${src}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="console.warn('Image KO :',this.src);this.outerHTML='<div class=&quot;ph&quot;>🎁</div>'">` : `<div class="ph">🎁</div>`;
   a.innerHTML = `${vis}<small>${RAR[it.rarity].n}</small><b></b><span></span>`;
   a.querySelector("b").textContent = it.name; a.querySelector("span").textContent = it.type + (it.hero ? " · " + it.hero : "");
   const v = vidUrl(it);
   if (v) {
     const first = a.firstElementChild, el = document.createElement("video");
     el.src = v; el.loop = el.muted = el.autoplay = el.playsInline = true; el.preload = "auto";
-    el.onerror = () => { if (el.isConnected) el.replaceWith(first); };
+    el.onerror = () => { console.warn("Vidéo KO :", v); if (el.isConnected) el.replaceWith(first); };
     a.replaceChild(el, first);
     el.play().catch(() => {});
   }
